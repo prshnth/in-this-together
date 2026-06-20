@@ -1,0 +1,400 @@
+import Link from "next/link";
+import { DateTime } from "luxon";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { requireHousehold } from "@/lib/auth/guards";
+import { db } from "@/lib/db";
+import {
+  allocations,
+  budgetPeriods,
+  categories,
+  expenses,
+} from "@/lib/db/schema";
+import { budgetMonthFromParam } from "@/lib/finances";
+import { centsInputValue, formatCents } from "@/lib/money";
+import { Alert, Button, Card, Field, Input, Label } from "@/components/ui";
+import {
+  addCategoryAction,
+  addExpenseAction,
+  deleteExpenseAction,
+  updateBudgetAction,
+} from "./actions";
+
+type SearchParams = Promise<{ month?: string; error?: string }>;
+
+export default async function FinancesPage({
+  searchParams,
+}: {
+  searchParams?: SearchParams;
+}) {
+  const params = searchParams ? await searchParams : {};
+  const { household } = await requireHousehold();
+  const budgetMonth = budgetMonthFromParam(params.month, household.timezone);
+  const currency = household.currency;
+
+  const [period] = await db
+    .select()
+    .from(budgetPeriods)
+    .where(
+      and(
+        eq(budgetPeriods.householdId, household.id),
+        eq(budgetPeriods.year, budgetMonth.year),
+        eq(budgetPeriods.month, budgetMonth.month),
+      ),
+    )
+    .limit(1);
+
+  const activeCategories = await db
+    .select()
+    .from(categories)
+    .where(
+      and(eq(categories.householdId, household.id), eq(categories.archived, false)),
+    )
+    .orderBy(asc(categories.sort), asc(categories.name));
+
+  const allocationRows = period
+    ? await db
+        .select()
+        .from(allocations)
+        .where(eq(allocations.budgetPeriodId, period.id))
+    : [];
+
+  const expenseRows = await db
+    .select({
+      id: expenses.id,
+      amount: expenses.amount,
+      spentOn: expenses.spentOn,
+      note: expenses.note,
+      createdAt: expenses.createdAt,
+      categoryId: expenses.categoryId,
+      categoryName: categories.name,
+    })
+    .from(expenses)
+    .innerJoin(categories, eq(expenses.categoryId, categories.id))
+    .where(
+      and(
+        eq(expenses.householdId, household.id),
+        gte(expenses.spentOn, budgetMonth.start),
+        lte(expenses.spentOn, budgetMonth.end),
+      ),
+    )
+    .orderBy(desc(expenses.spentOn), desc(expenses.createdAt));
+
+  const allocationByCategory = new Map(
+    allocationRows.map((row) => [row.categoryId, row.amount]),
+  );
+  const spentByCategory = new Map<string, number>();
+  for (const expense of expenseRows) {
+    spentByCategory.set(
+      expense.categoryId,
+      (spentByCategory.get(expense.categoryId) ?? 0) + expense.amount,
+    );
+  }
+
+  const categoryBudgets = activeCategories.map((category) => {
+    const allocated = allocationByCategory.get(category.id) ?? 0;
+    const spent = spentByCategory.get(category.id) ?? 0;
+    return {
+      ...category,
+      allocated,
+      spent,
+      remaining: allocated - spent,
+    };
+  });
+
+  const expectedIncome = period?.expectedIncome ?? 0;
+  const totalAllocated = categoryBudgets.reduce(
+    (sum, category) => sum + category.allocated,
+    0,
+  );
+  const totalSpent = expenseRows.reduce((sum, expense) => sum + expense.amount, 0);
+  const unallocated = expectedIncome - totalAllocated;
+  const overallLeft = expectedIncome - totalSpent;
+  const currentMonth = DateTime.fromFormat(budgetMonth.key, "yyyy-LL", {
+    zone: household.timezone,
+  });
+  const prevMonth = currentMonth.minus({ months: 1 }).toFormat("yyyy-LL");
+  const nextMonth = currentMonth.plus({ months: 1 }).toFormat("yyyy-LL");
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-lg font-semibold">Finances</h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Monthly income, category allocations, and expenses.
+          </p>
+        </div>
+
+        <form className="flex items-center gap-2" method="get">
+          <Link
+            href={`/finances?month=${prevMonth}`}
+            className="rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-600"
+          >
+            Prev
+          </Link>
+          <Input
+            type="month"
+            name="month"
+            defaultValue={budgetMonth.key}
+            className="w-36"
+          />
+          <Button type="submit" className="px-3">
+            View
+          </Button>
+          <Link
+            href={`/finances?month=${nextMonth}`}
+            className="rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-600"
+          >
+            Next
+          </Link>
+        </form>
+      </div>
+
+      {params.error ? <Alert>{params.error}</Alert> : null}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SummaryCard
+          label={`${budgetMonth.label} income`}
+          value={formatCents(expectedIncome, currency)}
+        />
+        <SummaryCard
+          label="Allocated"
+          value={formatCents(totalAllocated, currency)}
+          muted={`${formatCents(unallocated, currency)} unallocated`}
+          tone={unallocated === 0 ? "good" : unallocated < 0 ? "bad" : "warn"}
+        />
+        <SummaryCard
+          label="Spent"
+          value={formatCents(totalSpent, currency)}
+          muted={`${formatCents(overallLeft, currency)} left from income`}
+          tone={overallLeft < 0 ? "bad" : "good"}
+        />
+        <SummaryCard
+          label="Categories"
+          value={String(activeCategories.length)}
+          muted={`${expenseRows.length} expenses this month`}
+        />
+      </div>
+
+      <Card>
+        <form action={updateBudgetAction} className="flex flex-col gap-4">
+          <input type="hidden" name="month" value={budgetMonth.key} />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <Field>
+              <Label htmlFor="expectedIncome">Expected income</Label>
+              <Input
+                id="expectedIncome"
+                name="expectedIncome"
+                inputMode="decimal"
+                defaultValue={centsInputValue(expectedIncome)}
+                className="w-40"
+              />
+            </Field>
+            <Button type="submit">Save budget</Button>
+          </div>
+
+          <div className="overflow-hidden rounded-lg border border-zinc-800">
+            <div className="grid grid-cols-[1fr_7rem_6rem_6rem] gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs font-medium uppercase text-zinc-500">
+              <span>Category</span>
+              <span className="text-right">Budget</span>
+              <span className="text-right">Spent</span>
+              <span className="text-right">Left</span>
+            </div>
+            {categoryBudgets.map((category) => (
+              <div
+                key={category.id}
+                className="grid grid-cols-[1fr_7rem_6rem_6rem] items-center gap-2 border-b border-zinc-900 px-3 py-3 text-sm last:border-b-0"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{category.name}</div>
+                  <BudgetBar spent={category.spent} allocated={category.allocated} />
+                </div>
+                <Input
+                  name={`allocation:${category.id}`}
+                  inputMode="decimal"
+                  defaultValue={centsInputValue(category.allocated)}
+                  className="text-right"
+                />
+                <span className="text-right text-zinc-400">
+                  {formatCents(category.spent, currency)}
+                </span>
+                <span
+                  className={`text-right ${
+                    category.remaining < 0 ? "text-red-300" : "text-zinc-100"
+                  }`}
+                >
+                  {formatCents(category.remaining, currency)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </form>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+        <Card>
+          <h2 className="text-sm font-medium text-zinc-300">Log expense</h2>
+          <form action={addExpenseAction} className="mt-4 flex flex-col gap-3">
+            <Field>
+              <Label htmlFor="expenseCategory">Category</Label>
+              <select
+                id="expenseCategory"
+                name="categoryId"
+                required
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
+              >
+                {activeCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <Label htmlFor="expenseAmount">Amount</Label>
+                <Input
+                  id="expenseAmount"
+                  name="amount"
+                  inputMode="decimal"
+                  placeholder="42.50"
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="spentOn">Date</Label>
+                <Input
+                  id="spentOn"
+                  name="spentOn"
+                  type="date"
+                  defaultValue={DateTime.now()
+                    .setZone(household.timezone)
+                    .toFormat("yyyy-LL-dd")}
+                  required
+                />
+              </Field>
+            </div>
+            <Field>
+              <Label htmlFor="expenseNote">Note</Label>
+              <Input
+                id="expenseNote"
+                name="note"
+                placeholder="Groceries, gas, daycare..."
+              />
+            </Field>
+            <Button type="submit" disabled={!activeCategories.length}>
+              Add expense
+            </Button>
+          </form>
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-medium text-zinc-300">
+              Expenses this month
+            </h2>
+            <span className="text-xs text-zinc-500">{budgetMonth.label}</span>
+          </div>
+          <ul className="mt-4 flex flex-col gap-2">
+            {expenseRows.length ? (
+              expenseRows.map((expense) => (
+                <li
+                  key={expense.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">
+                      {expense.note || expense.categoryName}
+                    </div>
+                    <div className="text-xs text-zinc-500">
+                      {expense.categoryName} - {expense.spentOn}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-medium">
+                      {formatCents(expense.amount, currency)}
+                    </span>
+                    <form action={deleteExpenseAction}>
+                      <input type="hidden" name="expenseId" value={expense.id} />
+                      <input type="hidden" name="month" value={budgetMonth.key} />
+                      <button
+                        type="submit"
+                        className="text-xs text-zinc-500 underline hover:text-red-300"
+                      >
+                        Delete
+                      </button>
+                    </form>
+                  </div>
+                </li>
+              ))
+            ) : (
+              <li className="rounded-lg border border-dashed border-zinc-800 px-3 py-6 text-center text-sm text-zinc-500">
+                No expenses logged for this month.
+              </li>
+            )}
+          </ul>
+        </Card>
+      </div>
+
+      <Card>
+        <h2 className="text-sm font-medium text-zinc-300">Add category</h2>
+        <form action={addCategoryAction} className="mt-3 flex gap-2">
+          <input type="hidden" name="month" value={budgetMonth.key} />
+          <Input name="name" placeholder="Kids clothes" />
+          <Button type="submit">Add</Button>
+        </form>
+      </Card>
+    </section>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  muted,
+  tone,
+}: {
+  label: string;
+  value: string;
+  muted?: string;
+  tone?: "good" | "warn" | "bad";
+}) {
+  const toneClass =
+    tone === "good"
+      ? "text-emerald-300"
+      : tone === "warn"
+        ? "text-amber-300"
+        : tone === "bad"
+          ? "text-red-300"
+          : "text-zinc-100";
+
+  return (
+    <Card className="p-4">
+      <div className="text-xs uppercase text-zinc-500">{label}</div>
+      <div className={`mt-2 text-2xl font-semibold ${toneClass}`}>{value}</div>
+      {muted ? <div className="mt-1 text-xs text-zinc-500">{muted}</div> : null}
+    </Card>
+  );
+}
+
+function BudgetBar({
+  spent,
+  allocated,
+}: {
+  spent: number;
+  allocated: number;
+}) {
+  const percent =
+    allocated > 0 ? Math.min(100, Math.round((spent / allocated) * 100)) : 0;
+
+  return (
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-900">
+      <div
+        className={`h-full rounded-full ${
+          spent > allocated && allocated > 0 ? "bg-red-400" : "bg-emerald-400"
+        }`}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781710313234,
+      "tag": "0000_fearless_arclight",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1781711535032,
+      "tag": "0001_soft_ikaris",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1781965377199,
+      "tag": "0002_volatile_jimmy_woo",
+      "breakpoints": true
+    }
+  ]
+}
