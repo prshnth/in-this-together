@@ -7,7 +7,6 @@ import { signOutAction } from "@/lib/auth/actions";
 const tabs = [
   { href: "/finances", label: "Finances" },
   { href: "/todos", label: "Todos" },
-  { href: "/chat", label: "Chat" },
   { href: "/rhythm", label: "Rhythm" },
   { href: "/settings", label: "Settings" },
 ];

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "In This Together",
-  description: "A shared space for our household — finances, todos, and chat.",
+  description: "A shared space for household finances, todos, and family rhythm.",
 };
 
 export default function RootLayout({
