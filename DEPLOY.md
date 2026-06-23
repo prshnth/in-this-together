@@ -14,7 +14,7 @@ laptop ──git push──▶ GitHub Actions ──build amd64 + push──▶ 
 ```
 
 The production stack runs **Postgres + migrate + web + worker + Caddy**. The worker handles
-Telegram polling, mirrored chat commands, and the daily family rhythm scheduler.
+Telegram polling, household commands, and the daily family rhythm scheduler.
 
 ## What you need
 
@@ -114,7 +114,7 @@ AUTH_TRUST_HOST=true
 DOMAIN=together.prshnthrddy.com
 # All-lowercase key:
 IMAGE=ghcr.io/prshnth/in-this-together:latest
-# Required for Telegram chat, bot commands, and daily rhythm briefings:
+# Required for Telegram commands and daily rhythm briefings:
 TELEGRAM_BOT_TOKEN=paste-token-from-BotFather
 ```
 

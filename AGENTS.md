@@ -19,7 +19,7 @@ Roadmap status:
 - Phase 1 foundation ✅
 - Phase 2 finances ✅
 - Phase 3 todos ✅
-- Phase 4 Telegram group chat ✅
+- Phase 4 Telegram helper ✅
 - Phase 5 family rhythm daily briefing ✅
 
 Telegram/rhythm run in `src/worker/index.ts` via `npm run worker` / `npm run worker:start`.

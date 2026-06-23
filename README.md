@@ -1,6 +1,6 @@
 # In This Together
 
-A multi-tenant **household app** — a shared dashboard and Telegram-backed family hub for a
+A multi-tenant **household app** — a shared dashboard and Telegram-backed family helper for a
 couple or family. Built for two users now (the two of us), architected to scale to many
 households later: every domain row is scoped to a `household_id`, and users join households
 through a `memberships` table.
@@ -8,14 +8,15 @@ through a `memberships` table.
 ## Features & roadmap
 
 - **Phase 1 — Foundation ✅** — accounts (Auth.js, email + password), households with
-  create-or-join via invite code, and a tabbed dashboard shell (Finances · Todos · Chat ·
+  create-or-join via invite code, and a tabbed dashboard shell (Finances · Todos · Rhythm ·
   Settings).
 - **Phase 2 — Finances ✅** — monthly budget: enter income, allocate it across categories
-  (zero-based), log expenses, and see what's left per category and overall.
+  (zero-based), save recurring bills, post them into the selected month, log expenses, and
+  see what's left per category and overall.
 - **Phase 3 — Todos ✅** — shared family todos with due dates, assignment, completion,
   reopening, and deletion.
-- **Phase 4 — Telegram group chat ✅** — a family Telegram group mirrored into the dashboard,
-  plus `/spent`, `/todo`, `/done` bot commands.
+- **Phase 4 — Telegram helper ✅** — a linked family Telegram group for `/spent`, `/todo`,
+  `/done`, and rhythm commands.
 - **Phase 5 — Family Rhythm ✅** — a daily household briefing in Telegram with rotating
   responsibilities, kids bedtime by 9 PM, and recipe suggestions that exclude red meat.
 
@@ -43,7 +44,7 @@ npm install
 cp .env.example .env
 #   set DATABASE_URL=postgres://<your-mac-username>@localhost:5432/in_this_together
 #   set AUTH_SECRET=$(openssl rand -base64 32)
-#   set TELEGRAM_BOT_TOKEN=<token from @BotFather>   # needed for chat/rhythm worker
+#   set TELEGRAM_BOT_TOKEN=<token from @BotFather>   # needed for Telegram/rhythm worker
 
 # 3. Migrate + run
 npm run db:migrate
@@ -60,6 +61,13 @@ npm run worker       # Telegram bot + daily rhythm scheduler
 5. In private chat with the bot, each app user can send `/linkuser your@email.com`.
 
 Bot commands: `/spent`, `/todo`, `/done`, `/today`, `/recipes`, `/skip`, and `/swap`.
+
+## Finances workflow
+
+Use **Finances → Recurring bills** for stable monthly expenses like rent, daycare, and
+internet. Save each bill once with its category, amount, and due day, then choose the
+budget month and click **Post month**. Posting is idempotent, so clicking it again for the
+same month will not duplicate the generated expense.
 
 ## Scripts
 

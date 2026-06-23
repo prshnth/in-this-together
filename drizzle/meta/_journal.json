@@ -22,6 +22,13 @@
       "when": 1781965377199,
       "tag": "0002_volatile_jimmy_woo",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1782173853526,
+      "tag": "0003_optimal_siren",
+      "breakpoints": true
     }
   ]
 }

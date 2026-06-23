@@ -6,7 +6,7 @@ import { z } from "zod";
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   AUTH_SECRET: z.string().min(1, "AUTH_SECRET is required"),
-  // Phase 4 (Telegram chat) — optional until then.
+  // Telegram commands and daily rhythm worker.
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   NODE_ENV: z
     .enum(["development", "production", "test"])

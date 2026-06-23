@@ -10,8 +10,13 @@ import {
   budgetPeriods,
   categories,
   expenses,
+  recurringBills,
 } from "@/lib/db/schema";
-import { budgetMonthFromParam, getOrCreateBudgetPeriod } from "@/lib/finances";
+import {
+  budgetMonthFromParam,
+  getOrCreateBudgetPeriod,
+  recurringBillDateForMonth,
+} from "@/lib/finances";
 import { parseCents } from "@/lib/money";
 
 export async function updateBudgetAction(formData: FormData) {
@@ -135,6 +140,129 @@ export async function deleteExpenseAction(formData: FormData) {
 
   revalidatePath("/finances");
   redirectToMonth(month || budgetMonthFromParam(undefined, household.timezone).key);
+}
+
+export async function addRecurringBillAction(formData: FormData) {
+  const { household } = await requireHousehold();
+  const month = readString(formData.get("month"));
+  const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
+  const name = readString(formData.get("name")).slice(0, 80);
+  const amount = parseCents(formData.get("amount"));
+  const dueDay = Number.parseInt(readString(formData.get("dueDay")), 10);
+  const categoryId = readString(formData.get("categoryId"));
+  const note = readString(formData.get("note")).slice(0, 160);
+
+  if (!name) {
+    redirectToMonth(budgetMonth.key, "Name the recurring bill.");
+  }
+  if (amount === null || amount <= 0) {
+    redirectToMonth(budgetMonth.key, "Enter a recurring bill amount greater than zero.");
+  }
+  if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
+    redirectToMonth(budgetMonth.key, "Choose a due day from 1 to 31.");
+  }
+
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      and(
+        eq(categories.id, categoryId),
+        eq(categories.householdId, household.id),
+        eq(categories.archived, false),
+      ),
+    )
+    .limit(1);
+  if (!category) {
+    redirectToMonth(budgetMonth.key, "Choose a household category.");
+  }
+
+  await db.insert(recurringBills).values({
+    householdId: household.id,
+    categoryId: category.id,
+    name,
+    amount,
+    dueDay,
+    note: note || null,
+  });
+
+  revalidatePath("/finances");
+  redirectToMonth(budgetMonth.key);
+}
+
+export async function applyRecurringBillsAction(formData: FormData) {
+  const { user, household } = await requireHousehold();
+  const month = readString(formData.get("month"));
+  const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
+  const bills = await db
+    .select({
+      id: recurringBills.id,
+      categoryId: recurringBills.categoryId,
+      name: recurringBills.name,
+      amount: recurringBills.amount,
+      dueDay: recurringBills.dueDay,
+      note: recurringBills.note,
+    })
+    .from(recurringBills)
+    .innerJoin(categories, eq(recurringBills.categoryId, categories.id))
+    .where(
+      and(
+        eq(recurringBills.householdId, household.id),
+        eq(recurringBills.active, true),
+        eq(categories.householdId, household.id),
+        eq(categories.archived, false),
+      ),
+    );
+
+  for (const bill of bills) {
+    await db
+      .insert(expenses)
+      .values({
+        householdId: household.id,
+        categoryId: bill.categoryId,
+        amount: bill.amount,
+        spentOn: recurringBillDateForMonth(
+          budgetMonth,
+          bill.dueDay,
+          household.timezone,
+        ),
+        note: bill.note || bill.name,
+        recurringBillId: bill.id,
+        recurringBillLocalMonth: budgetMonth.key,
+        createdBy: user.id,
+      })
+      .onConflictDoNothing({
+        target: [
+          expenses.householdId,
+          expenses.recurringBillId,
+          expenses.recurringBillLocalMonth,
+        ],
+      });
+  }
+
+  revalidatePath("/finances");
+  redirectToMonth(budgetMonth.key);
+}
+
+export async function deleteRecurringBillAction(formData: FormData) {
+  const { household } = await requireHousehold();
+  const id = readString(formData.get("recurringBillId"));
+  const month = readString(formData.get("month"));
+  const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
+
+  if (id) {
+    await db
+      .delete(recurringBills)
+      .where(
+        and(
+          eq(recurringBills.id, id),
+          eq(recurringBills.householdId, household.id),
+        ),
+      );
+  }
+
+  revalidatePath("/finances");
+  redirectToMonth(budgetMonth.key);
 }
 
 export async function addCategoryAction(formData: FormData) {

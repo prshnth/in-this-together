@@ -173,6 +173,34 @@ export const allocations = pgTable(
   ],
 );
 
+export const recurringBills = pgTable(
+  "recurring_bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    amount: integer("amount").notNull(),
+    dueDay: integer("due_day").notNull().default(1),
+    note: text("note"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("recurring_bills_household_active_idx").on(t.householdId, t.active),
+    index("recurring_bills_category_idx").on(t.categoryId),
+  ],
+);
+
 export const expenses = pgTable(
   "expenses",
   {
@@ -186,6 +214,11 @@ export const expenses = pgTable(
     amount: integer("amount").notNull(), // minor units
     spentOn: date("spent_on").notNull(), // YYYY-MM-DD; buckets the expense into a month
     note: text("note"),
+    recurringBillId: uuid("recurring_bill_id").references(
+      () => recurringBills.id,
+      { onDelete: "set null" },
+    ),
+    recurringBillLocalMonth: text("recurring_bill_local_month"),
     createdBy: text("created_by").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -196,6 +229,11 @@ export const expenses = pgTable(
   (t) => [
     index("expenses_household_spent_on_idx").on(t.householdId, t.spentOn),
     index("expenses_category_idx").on(t.categoryId),
+    uniqueIndex("expenses_household_recurring_month_uq").on(
+      t.householdId,
+      t.recurringBillId,
+      t.recurringBillLocalMonth,
+    ),
   ],
 );
 
@@ -427,7 +465,7 @@ export const rhythmOverrides = pgTable(
   ],
 );
 
-// Phase 4 (Telegram group chat) — table defined now so the schema is stable.
+// Phase 4 (Telegram group messages) — retained for bot history and rhythm logs.
 export const messages = pgTable(
   "messages",
   {

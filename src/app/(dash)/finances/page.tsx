@@ -8,6 +8,7 @@ import {
   budgetPeriods,
   categories,
   expenses,
+  recurringBills,
 } from "@/lib/db/schema";
 import { budgetMonthFromParam } from "@/lib/finances";
 import { centsInputValue, formatCents } from "@/lib/money";
@@ -15,7 +16,10 @@ import { Alert, Button, Card, Field, Input, Label } from "@/components/ui";
 import {
   addCategoryAction,
   addExpenseAction,
+  addRecurringBillAction,
+  applyRecurringBillsAction,
   deleteExpenseAction,
+  deleteRecurringBillAction,
   updateBudgetAction,
 } from "./actions";
 
@@ -67,6 +71,7 @@ export default async function FinancesPage({
       createdAt: expenses.createdAt,
       categoryId: expenses.categoryId,
       categoryName: categories.name,
+      recurringBillLocalMonth: expenses.recurringBillLocalMonth,
     })
     .from(expenses)
     .innerJoin(categories, eq(expenses.categoryId, categories.id))
@@ -78,6 +83,28 @@ export default async function FinancesPage({
       ),
     )
     .orderBy(desc(expenses.spentOn), desc(expenses.createdAt));
+
+  const recurringBillRows = await db
+    .select({
+      id: recurringBills.id,
+      name: recurringBills.name,
+      amount: recurringBills.amount,
+      dueDay: recurringBills.dueDay,
+      note: recurringBills.note,
+      categoryId: recurringBills.categoryId,
+      categoryName: categories.name,
+    })
+    .from(recurringBills)
+    .innerJoin(categories, eq(recurringBills.categoryId, categories.id))
+    .where(
+      and(
+        eq(recurringBills.householdId, household.id),
+        eq(recurringBills.active, true),
+        eq(categories.householdId, household.id),
+        eq(categories.archived, false),
+      ),
+    )
+    .orderBy(asc(recurringBills.dueDay), asc(recurringBills.name));
 
   const allocationByCategory = new Map(
     allocationRows.map((row) => [row.categoryId, row.amount]),
@@ -107,6 +134,9 @@ export default async function FinancesPage({
     0,
   );
   const totalSpent = expenseRows.reduce((sum, expense) => sum + expense.amount, 0);
+  const postedRecurringBills = expenseRows.filter(
+    (expense) => expense.recurringBillLocalMonth === budgetMonth.key,
+  ).length;
   const unallocated = expectedIncome - totalAllocated;
   const overallLeft = expectedIncome - totalSpent;
   const currentMonth = DateTime.fromFormat(budgetMonth.key, "yyyy-LL", {
@@ -172,7 +202,7 @@ export default async function FinancesPage({
         <SummaryCard
           label="Categories"
           value={String(activeCategories.length)}
-          muted={`${expenseRows.length} expenses this month`}
+          muted={`${expenseRows.length} expenses, ${postedRecurringBills} recurring`}
         />
       </div>
 
@@ -233,6 +263,140 @@ export default async function FinancesPage({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-medium text-zinc-300">
+                Recurring bills
+              </h2>
+              <p className="mt-1 text-xs text-zinc-500">
+                Rent, daycare, internet, and other stable monthly expenses.
+              </p>
+            </div>
+            <form action={applyRecurringBillsAction}>
+              <input type="hidden" name="month" value={budgetMonth.key} />
+              <Button
+                type="submit"
+                className="px-3"
+                disabled={!recurringBillRows.length}
+              >
+                Post month
+              </Button>
+            </form>
+          </div>
+
+          <form
+            action={addRecurringBillAction}
+            className="mt-4 grid gap-3 sm:grid-cols-2"
+          >
+            <input type="hidden" name="month" value={budgetMonth.key} />
+            <Field>
+              <Label htmlFor="recurringName">Bill</Label>
+              <Input
+                id="recurringName"
+                name="name"
+                placeholder="Rent, daycare, internet"
+                required
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="recurringCategory">Category</Label>
+              <select
+                id="recurringCategory"
+                name="categoryId"
+                required
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
+              >
+                {activeCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field>
+              <Label htmlFor="recurringAmount">Amount</Label>
+              <Input
+                id="recurringAmount"
+                name="amount"
+                inputMode="decimal"
+                placeholder="1200.00"
+                required
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="recurringDueDay">Due day</Label>
+              <Input
+                id="recurringDueDay"
+                name="dueDay"
+                type="number"
+                min={1}
+                max={31}
+                defaultValue={1}
+                required
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="recurringNote">Note</Label>
+              <Input
+                id="recurringNote"
+                name="note"
+                placeholder="Optional memo"
+              />
+            </Field>
+            <div className="flex items-end">
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={!activeCategories.length}
+              >
+                Save recurring bill
+              </Button>
+            </div>
+          </form>
+
+          <ul className="mt-4 flex flex-col gap-2">
+            {recurringBillRows.length ? (
+              recurringBillRows.map((bill) => (
+                <li
+                  key={bill.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{bill.name}</div>
+                    <div className="text-xs text-zinc-500">
+                      {bill.categoryName} - due day {bill.dueDay}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-medium">
+                      {formatCents(bill.amount, currency)}
+                    </span>
+                    <form action={deleteRecurringBillAction}>
+                      <input
+                        type="hidden"
+                        name="recurringBillId"
+                        value={bill.id}
+                      />
+                      <input type="hidden" name="month" value={budgetMonth.key} />
+                      <button
+                        type="submit"
+                        className="text-xs text-zinc-500 underline hover:text-red-300"
+                      >
+                        Delete
+                      </button>
+                    </form>
+                  </div>
+                </li>
+              ))
+            ) : (
+              <li className="rounded-lg border border-dashed border-zinc-800 px-3 py-6 text-center text-sm text-zinc-500">
+                No recurring bills saved yet.
+              </li>
+            )}
+          </ul>
+        </Card>
+
+        <Card>
           <h2 className="text-sm font-medium text-zinc-300">Log expense</h2>
           <form action={addExpenseAction} className="mt-4 flex flex-col gap-3">
             <Field>
@@ -288,7 +452,7 @@ export default async function FinancesPage({
           </form>
         </Card>
 
-        <Card>
+        <Card className="lg:col-span-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-medium text-zinc-300">
               Expenses this month
@@ -308,6 +472,7 @@ export default async function FinancesPage({
                     </div>
                     <div className="text-xs text-zinc-500">
                       {expense.categoryName} - {expense.spentOn}
+                      {expense.recurringBillLocalMonth ? " - Recurring" : ""}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">

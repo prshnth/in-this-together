@@ -32,6 +32,21 @@ export function budgetMonthFromParam(
   };
 }
 
+export function recurringBillDateForMonth(
+  budgetMonth: Pick<BudgetMonth, "year" | "month">,
+  dueDay: number,
+  timezone: string,
+): string {
+  const monthStart = DateTime.fromObject(
+    { year: budgetMonth.year, month: budgetMonth.month, day: 1 },
+    { zone: timezone },
+  );
+  const lastDay = monthStart.daysInMonth ?? 31;
+  const day = Math.max(1, Math.min(dueDay, lastDay));
+
+  return monthStart.set({ day }).toFormat("yyyy-LL-dd");
+}
+
 export async function getOrCreateBudgetPeriod(opts: {
   householdId: string;
   year: number;
