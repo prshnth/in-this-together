@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { DateTime } from "luxon";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { requireHousehold } from "@/lib/auth/guards";
@@ -23,7 +24,7 @@ import {
   updateBudgetAction,
 } from "./actions";
 
-type SearchParams = Promise<{ month?: string; error?: string }>;
+type SearchParams = Promise<{ month?: string; error?: string; mode?: string }>;
 
 export default async function FinancesPage({
   searchParams,
@@ -34,6 +35,7 @@ export default async function FinancesPage({
   const { household } = await requireHousehold();
   const budgetMonth = budgetMonthFromParam(params.month, household.timezone);
   const currency = household.currency;
+  const isEditing = params.mode === "edit";
 
   const [period] = await db
     .select()
@@ -144,10 +146,13 @@ export default async function FinancesPage({
   });
   const prevMonth = currentMonth.minus({ months: 1 }).toFormat("yyyy-LL");
   const nextMonth = currentMonth.plus({ months: 1 }).toFormat("yyyy-LL");
+  const modeParam = isEditing ? "&mode=edit" : "";
+  const currentMonthHref = `/finances?month=${budgetMonth.key}`;
+  const editHref = `${currentMonthHref}&mode=edit`;
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-lg font-semibold">Finances</h1>
           <p className="mt-1 text-sm text-zinc-400">
@@ -155,34 +160,50 @@ export default async function FinancesPage({
           </p>
         </div>
 
-        <form className="flex items-center gap-2" method="get">
-          <Link
-            href={`/finances?month=${prevMonth}`}
-            className="rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-600"
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <form
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:flex"
+            method="get"
           >
-            Prev
-          </Link>
-          <Input
-            type="month"
-            name="month"
-            defaultValue={budgetMonth.key}
-            className="w-36"
-          />
-          <Button type="submit" className="px-3">
-            View
-          </Button>
+            {isEditing ? <input type="hidden" name="mode" value="edit" /> : null}
+            <Link
+              href={`/finances?month=${prevMonth}${modeParam}`}
+              className="rounded-lg border border-zinc-800 px-3 py-2 text-center text-sm text-zinc-300 hover:border-zinc-600"
+            >
+              Prev
+            </Link>
+            <Input
+              type="month"
+              name="month"
+              defaultValue={budgetMonth.key}
+              className="min-w-0 sm:w-36"
+            />
+            <Button type="submit" className="px-3">
+              View
+            </Button>
+            <Link
+              href={`/finances?month=${nextMonth}${modeParam}`}
+              className="col-span-3 rounded-lg border border-zinc-800 px-3 py-2 text-center text-sm text-zinc-300 hover:border-zinc-600 sm:col-span-1"
+            >
+              Next
+            </Link>
+          </form>
           <Link
-            href={`/finances?month=${nextMonth}`}
-            className="rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-600"
+            href={isEditing ? currentMonthHref : editHref}
+            className={`rounded-lg px-4 py-2 text-center text-sm font-medium transition ${
+              isEditing
+                ? "border border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                : "bg-zinc-100 text-zinc-900 hover:bg-white"
+            }`}
           >
-            Next
+            {isEditing ? "Done" : "Edit/Add"}
           </Link>
-        </form>
+        </div>
       </div>
 
       {params.error ? <Alert>{params.error}</Alert> : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard
           label={`${budgetMonth.label} income`}
           value={formatCents(expectedIncome, currency)}
@@ -207,58 +228,124 @@ export default async function FinancesPage({
       </div>
 
       <Card>
-        <form action={updateBudgetAction} className="flex flex-col gap-4">
-          <input type="hidden" name="month" value={budgetMonth.key} />
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <Field>
-              <Label htmlFor="expectedIncome">Expected income</Label>
-              <Input
-                id="expectedIncome"
-                name="expectedIncome"
-                inputMode="decimal"
-                defaultValue={centsInputValue(expectedIncome)}
-                className="w-40"
-              />
-            </Field>
-            <Button type="submit">Save budget</Button>
-          </div>
-
-          <div className="overflow-hidden rounded-lg border border-zinc-800">
-            <div className="grid grid-cols-[1fr_7rem_6rem_6rem] gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs font-medium uppercase text-zinc-500">
-              <span>Category</span>
-              <span className="text-right">Budget</span>
-              <span className="text-right">Spent</span>
-              <span className="text-right">Left</span>
-            </div>
-            {categoryBudgets.map((category) => (
-              <div
-                key={category.id}
-                className="grid grid-cols-[1fr_7rem_6rem_6rem] items-center gap-2 border-b border-zinc-900 px-3 py-3 text-sm last:border-b-0"
-              >
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{category.name}</div>
-                  <BudgetBar spent={category.spent} allocated={category.allocated} />
-                </div>
+        {isEditing ? (
+          <form action={updateBudgetAction} className="flex flex-col gap-4">
+            <input type="hidden" name="month" value={budgetMonth.key} />
+            <input type="hidden" name="mode" value="edit" />
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <Field>
+                <Label htmlFor="expectedIncome">Expected income</Label>
                 <Input
-                  name={`allocation:${category.id}`}
+                  id="expectedIncome"
+                  name="expectedIncome"
                   inputMode="decimal"
-                  defaultValue={centsInputValue(category.allocated)}
-                  className="text-right"
+                  defaultValue={centsInputValue(expectedIncome)}
+                  className="w-full sm:w-40"
                 />
-                <span className="text-right text-zinc-400">
-                  {formatCents(category.spent, currency)}
-                </span>
-                <span
-                  className={`text-right ${
-                    category.remaining < 0 ? "text-red-300" : "text-zinc-100"
-                  }`}
-                >
-                  {formatCents(category.remaining, currency)}
-                </span>
+              </Field>
+              <Button type="submit">Save budget</Button>
+            </div>
+
+            <div className="overflow-hidden rounded-lg border border-zinc-800">
+              <div className="hidden gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs font-medium uppercase text-zinc-500 sm:grid sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem]">
+                <span>Category</span>
+                <span className="text-right">Budget</span>
+                <span className="text-right">Spent</span>
+                <span className="text-right">Left</span>
               </div>
-            ))}
+              {categoryBudgets.map((category) => (
+                <div
+                  key={category.id}
+                  className="grid gap-3 border-b border-zinc-900 px-3 py-3 text-sm last:border-b-0 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem] sm:items-center sm:gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{category.name}</div>
+                    <BudgetBar
+                      spent={category.spent}
+                      allocated={category.allocated}
+                    />
+                  </div>
+                  <LabeledAmount label="Budget">
+                    <Input
+                      name={`allocation:${category.id}`}
+                      inputMode="decimal"
+                      defaultValue={centsInputValue(category.allocated)}
+                      className="w-full text-right"
+                    />
+                  </LabeledAmount>
+                  <LabeledAmount label="Spent">
+                    <span className="text-zinc-400">
+                      {formatCents(category.spent, currency)}
+                    </span>
+                  </LabeledAmount>
+                  <LabeledAmount label="Left">
+                    <span
+                      className={
+                        category.remaining < 0 ? "text-red-300" : "text-zinc-100"
+                      }
+                    >
+                      {formatCents(category.remaining, currency)}
+                    </span>
+                  </LabeledAmount>
+                </div>
+              ))}
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-medium text-zinc-300">
+                Budget by category
+              </h2>
+              <span className="text-xs text-zinc-500">{budgetMonth.label}</span>
+            </div>
+
+            <div className="overflow-hidden rounded-lg border border-zinc-800">
+              <div className="hidden gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs font-medium uppercase text-zinc-500 sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_7rem_7rem]">
+                <span>Category</span>
+                <span className="text-right">Budget</span>
+                <span className="text-right">Spent</span>
+                <span className="text-right">Left</span>
+              </div>
+              {categoryBudgets.map((category) => (
+                <div
+                  key={category.id}
+                  className="grid gap-3 border-b border-zinc-900 px-3 py-3 text-sm last:border-b-0 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_7rem] sm:items-center sm:gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{category.name}</div>
+                    <BudgetBar
+                      spent={category.spent}
+                      allocated={category.allocated}
+                    />
+                  </div>
+                  <LabeledAmount label="Budget">
+                    {formatCents(category.allocated, currency)}
+                  </LabeledAmount>
+                  <LabeledAmount label="Spent">
+                    <span className="text-zinc-400">
+                      {formatCents(category.spent, currency)}
+                    </span>
+                  </LabeledAmount>
+                  <LabeledAmount label="Left">
+                    <span
+                      className={
+                        category.remaining < 0 ? "text-red-300" : "text-zinc-100"
+                      }
+                    >
+                      {formatCents(category.remaining, currency)}
+                    </span>
+                  </LabeledAmount>
+                </div>
+              ))}
+              {!categoryBudgets.length ? (
+                <div className="px-3 py-6 text-center text-sm text-zinc-500">
+                  No categories yet.
+                </div>
+              ) : null}
+            </div>
           </div>
-        </form>
+        )}
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
@@ -272,94 +359,100 @@ export default async function FinancesPage({
                 Rent, daycare, internet, and other stable monthly expenses.
               </p>
             </div>
-            <form action={applyRecurringBillsAction}>
-              <input type="hidden" name="month" value={budgetMonth.key} />
-              <Button
-                type="submit"
-                className="px-3"
-                disabled={!recurringBillRows.length}
-              >
-                Post month
-              </Button>
-            </form>
+            {isEditing ? (
+              <form action={applyRecurringBillsAction}>
+                <input type="hidden" name="month" value={budgetMonth.key} />
+                <input type="hidden" name="mode" value="edit" />
+                <Button
+                  type="submit"
+                  className="px-3"
+                  disabled={!recurringBillRows.length}
+                >
+                  Post month
+                </Button>
+              </form>
+            ) : null}
           </div>
 
-          <form
-            action={addRecurringBillAction}
-            className="mt-4 grid gap-3 sm:grid-cols-2"
-          >
-            <input type="hidden" name="month" value={budgetMonth.key} />
-            <Field>
-              <Label htmlFor="recurringName">Bill</Label>
-              <Input
-                id="recurringName"
-                name="name"
-                placeholder="Rent, daycare, internet"
-                required
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="recurringCategory">Category</Label>
-              <select
-                id="recurringCategory"
-                name="categoryId"
-                required
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
-              >
-                {activeCategories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field>
-              <Label htmlFor="recurringAmount">Amount</Label>
-              <Input
-                id="recurringAmount"
-                name="amount"
-                inputMode="decimal"
-                placeholder="1200.00"
-                required
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="recurringDueDay">Due day</Label>
-              <Input
-                id="recurringDueDay"
-                name="dueDay"
-                type="number"
-                min={1}
-                max={31}
-                defaultValue={1}
-                required
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="recurringNote">Note</Label>
-              <Input
-                id="recurringNote"
-                name="note"
-                placeholder="Optional memo"
-              />
-            </Field>
-            <div className="flex items-end">
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={!activeCategories.length}
-              >
-                Save recurring bill
-              </Button>
-            </div>
-          </form>
+          {isEditing ? (
+            <form
+              action={addRecurringBillAction}
+              className="mt-4 grid gap-3 sm:grid-cols-2"
+            >
+              <input type="hidden" name="month" value={budgetMonth.key} />
+              <input type="hidden" name="mode" value="edit" />
+              <Field>
+                <Label htmlFor="recurringName">Bill</Label>
+                <Input
+                  id="recurringName"
+                  name="name"
+                  placeholder="Rent, daycare, internet"
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="recurringCategory">Category</Label>
+                <select
+                  id="recurringCategory"
+                  name="categoryId"
+                  required
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                >
+                  {activeCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field>
+                <Label htmlFor="recurringAmount">Amount</Label>
+                <Input
+                  id="recurringAmount"
+                  name="amount"
+                  inputMode="decimal"
+                  placeholder="1200.00"
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="recurringDueDay">Due day</Label>
+                <Input
+                  id="recurringDueDay"
+                  name="dueDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  defaultValue={1}
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="recurringNote">Note</Label>
+                <Input
+                  id="recurringNote"
+                  name="note"
+                  placeholder="Optional memo"
+                />
+              </Field>
+              <div className="flex items-end">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={!activeCategories.length}
+                >
+                  Save recurring bill
+                </Button>
+              </div>
+            </form>
+          ) : null}
 
           <ul className="mt-4 flex flex-col gap-2">
             {recurringBillRows.length ? (
               recurringBillRows.map((bill) => (
                 <li
                   key={bill.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2 text-sm"
+                  className="flex flex-col gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-medium">{bill.name}</div>
@@ -367,24 +460,31 @@ export default async function FinancesPage({
                       {bill.categoryName} - due day {bill.dueDay}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <span className="font-medium">
                       {formatCents(bill.amount, currency)}
                     </span>
-                    <form action={deleteRecurringBillAction}>
-                      <input
-                        type="hidden"
-                        name="recurringBillId"
-                        value={bill.id}
-                      />
-                      <input type="hidden" name="month" value={budgetMonth.key} />
-                      <button
-                        type="submit"
-                        className="text-xs text-zinc-500 underline hover:text-red-300"
-                      >
-                        Delete
-                      </button>
-                    </form>
+                    {isEditing ? (
+                      <form action={deleteRecurringBillAction}>
+                        <input
+                          type="hidden"
+                          name="recurringBillId"
+                          value={bill.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="month"
+                          value={budgetMonth.key}
+                        />
+                        <input type="hidden" name="mode" value="edit" />
+                        <button
+                          type="submit"
+                          className="text-xs text-zinc-500 underline hover:text-red-300"
+                        >
+                          Delete
+                        </button>
+                      </form>
+                    ) : null}
                   </div>
                 </li>
               ))
@@ -396,63 +496,66 @@ export default async function FinancesPage({
           </ul>
         </Card>
 
-        <Card>
-          <h2 className="text-sm font-medium text-zinc-300">Log expense</h2>
-          <form action={addExpenseAction} className="mt-4 flex flex-col gap-3">
-            <Field>
-              <Label htmlFor="expenseCategory">Category</Label>
-              <select
-                id="expenseCategory"
-                name="categoryId"
-                required
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
-              >
-                {activeCategories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
+        {isEditing ? (
+          <Card>
+            <h2 className="text-sm font-medium text-zinc-300">Log expense</h2>
+            <form action={addExpenseAction} className="mt-4 flex flex-col gap-3">
+              <input type="hidden" name="mode" value="edit" />
               <Field>
-                <Label htmlFor="expenseAmount">Amount</Label>
-                <Input
-                  id="expenseAmount"
-                  name="amount"
-                  inputMode="decimal"
-                  placeholder="42.50"
+                <Label htmlFor="expenseCategory">Category</Label>
+                <select
+                  id="expenseCategory"
+                  name="categoryId"
                   required
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                >
+                  {activeCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <Label htmlFor="expenseAmount">Amount</Label>
+                  <Input
+                    id="expenseAmount"
+                    name="amount"
+                    inputMode="decimal"
+                    placeholder="42.50"
+                    required
+                  />
+                </Field>
+                <Field>
+                  <Label htmlFor="spentOn">Date</Label>
+                  <Input
+                    id="spentOn"
+                    name="spentOn"
+                    type="date"
+                    defaultValue={DateTime.now()
+                      .setZone(household.timezone)
+                      .toFormat("yyyy-LL-dd")}
+                    required
+                  />
+                </Field>
+              </div>
+              <Field>
+                <Label htmlFor="expenseNote">Note</Label>
+                <Input
+                  id="expenseNote"
+                  name="note"
+                  placeholder="Groceries, gas, daycare..."
                 />
               </Field>
-              <Field>
-                <Label htmlFor="spentOn">Date</Label>
-                <Input
-                  id="spentOn"
-                  name="spentOn"
-                  type="date"
-                  defaultValue={DateTime.now()
-                    .setZone(household.timezone)
-                    .toFormat("yyyy-LL-dd")}
-                  required
-                />
-              </Field>
-            </div>
-            <Field>
-              <Label htmlFor="expenseNote">Note</Label>
-              <Input
-                id="expenseNote"
-                name="note"
-                placeholder="Groceries, gas, daycare..."
-              />
-            </Field>
-            <Button type="submit" disabled={!activeCategories.length}>
-              Add expense
-            </Button>
-          </form>
-        </Card>
+              <Button type="submit" disabled={!activeCategories.length}>
+                Add expense
+              </Button>
+            </form>
+          </Card>
+        ) : null}
 
-        <Card className="lg:col-span-2">
+        <Card className={isEditing ? "lg:col-span-2" : ""}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-medium text-zinc-300">
               Expenses this month
@@ -464,7 +567,7 @@ export default async function FinancesPage({
               expenseRows.map((expense) => (
                 <li
                   key={expense.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2 text-sm"
+                  className="flex flex-col gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-medium">
@@ -475,20 +578,31 @@ export default async function FinancesPage({
                       {expense.recurringBillLocalMonth ? " - Recurring" : ""}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <span className="font-medium">
                       {formatCents(expense.amount, currency)}
                     </span>
-                    <form action={deleteExpenseAction}>
-                      <input type="hidden" name="expenseId" value={expense.id} />
-                      <input type="hidden" name="month" value={budgetMonth.key} />
-                      <button
-                        type="submit"
-                        className="text-xs text-zinc-500 underline hover:text-red-300"
-                      >
-                        Delete
-                      </button>
-                    </form>
+                    {isEditing ? (
+                      <form action={deleteExpenseAction}>
+                        <input
+                          type="hidden"
+                          name="expenseId"
+                          value={expense.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="month"
+                          value={budgetMonth.key}
+                        />
+                        <input type="hidden" name="mode" value="edit" />
+                        <button
+                          type="submit"
+                          className="text-xs text-zinc-500 underline hover:text-red-300"
+                        >
+                          Delete
+                        </button>
+                      </form>
+                    ) : null}
                   </div>
                 </li>
               ))
@@ -501,14 +615,20 @@ export default async function FinancesPage({
         </Card>
       </div>
 
-      <Card>
-        <h2 className="text-sm font-medium text-zinc-300">Add category</h2>
-        <form action={addCategoryAction} className="mt-3 flex gap-2">
-          <input type="hidden" name="month" value={budgetMonth.key} />
-          <Input name="name" placeholder="Kids clothes" />
-          <Button type="submit">Add</Button>
-        </form>
-      </Card>
+      {isEditing ? (
+        <Card>
+          <h2 className="text-sm font-medium text-zinc-300">Add category</h2>
+          <form
+            action={addCategoryAction}
+            className="mt-3 flex flex-col gap-2 sm:flex-row"
+          >
+            <input type="hidden" name="month" value={budgetMonth.key} />
+            <input type="hidden" name="mode" value="edit" />
+            <Input name="name" placeholder="Kids clothes" />
+            <Button type="submit">Add</Button>
+          </form>
+        </Card>
+      ) : null}
     </section>
   );
 }
@@ -536,9 +656,28 @@ function SummaryCard({
   return (
     <Card className="p-4">
       <div className="text-xs uppercase text-zinc-500">{label}</div>
-      <div className={`mt-2 text-2xl font-semibold ${toneClass}`}>{value}</div>
+      <div className={`mt-2 text-xl font-semibold sm:text-2xl ${toneClass}`}>
+        {value}
+      </div>
       {muted ? <div className="mt-1 text-xs text-zinc-500">{muted}</div> : null}
     </Card>
+  );
+}
+
+function LabeledAmount({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-right sm:block">
+      <span className="text-left text-[0.65rem] uppercase text-zinc-500 sm:hidden">
+        {label}
+      </span>
+      <div className="min-w-0 sm:text-right">{children}</div>
+    </div>
   );
 }
 

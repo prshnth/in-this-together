@@ -22,11 +22,12 @@ import { parseCents } from "@/lib/money";
 export async function updateBudgetAction(formData: FormData) {
   const { household } = await requireHousehold();
   const selectedMonth = readString(formData.get("month"));
+  const mode = readMode(formData);
   const budgetMonth = budgetMonthFromParam(selectedMonth, household.timezone);
   const expectedIncome = parseCents(formData.get("expectedIncome"));
 
   if (expectedIncome === null) {
-    redirectToMonth(budgetMonth.key, "Enter income as dollars and cents.");
+    redirectToMonth(budgetMonth.key, "Enter income as dollars and cents.", mode);
   }
 
   const householdCategories = await db
@@ -43,7 +44,7 @@ export async function updateBudgetAction(formData: FormData) {
   });
 
   if (!period) {
-    redirectToMonth(budgetMonth.key, "Could not open that budget period.");
+    redirectToMonth(budgetMonth.key, "Could not open that budget period.", mode);
   }
 
   await db
@@ -62,6 +63,7 @@ export async function updateBudgetAction(formData: FormData) {
       redirectToMonth(
         budgetMonth.key,
         `Enter a valid amount for ${category.name}.`,
+        mode,
       );
     }
 
@@ -79,11 +81,12 @@ export async function updateBudgetAction(formData: FormData) {
   }
 
   revalidatePath("/finances");
-  redirectToMonth(budgetMonth.key);
+  redirectToMonth(budgetMonth.key, undefined, mode);
 }
 
 export async function addExpenseAction(formData: FormData) {
   const { user, household } = await requireHousehold();
+  const mode = readMode(formData);
   const amount = parseCents(formData.get("amount"));
   const categoryId = readString(formData.get("categoryId"));
   const spentOn = readString(formData.get("spentOn"));
@@ -93,10 +96,10 @@ export async function addExpenseAction(formData: FormData) {
     : budgetMonthFromParam(undefined, household.timezone).key;
 
   if (amount === null || amount <= 0) {
-    redirectToMonth(monthKey, "Enter an expense amount greater than zero.");
+    redirectToMonth(monthKey, "Enter an expense amount greater than zero.", mode);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) {
-    redirectToMonth(monthKey, "Choose a valid expense date.");
+    redirectToMonth(monthKey, "Choose a valid expense date.", mode);
   }
 
   const [category] = await db
@@ -111,7 +114,7 @@ export async function addExpenseAction(formData: FormData) {
     )
     .limit(1);
   if (!category) {
-    redirectToMonth(monthKey, "Choose a household category.");
+    redirectToMonth(monthKey, "Choose a household category.", mode);
   }
 
   await db.insert(expenses).values({
@@ -124,13 +127,14 @@ export async function addExpenseAction(formData: FormData) {
   });
 
   revalidatePath("/finances");
-  redirectToMonth(monthKey);
+  redirectToMonth(monthKey, undefined, mode);
 }
 
 export async function deleteExpenseAction(formData: FormData) {
   const { household } = await requireHousehold();
   const id = readString(formData.get("expenseId"));
   const month = readString(formData.get("month"));
+  const mode = readMode(formData);
 
   if (id) {
     await db
@@ -139,12 +143,17 @@ export async function deleteExpenseAction(formData: FormData) {
   }
 
   revalidatePath("/finances");
-  redirectToMonth(month || budgetMonthFromParam(undefined, household.timezone).key);
+  redirectToMonth(
+    month || budgetMonthFromParam(undefined, household.timezone).key,
+    undefined,
+    mode,
+  );
 }
 
 export async function addRecurringBillAction(formData: FormData) {
   const { household } = await requireHousehold();
   const month = readString(formData.get("month"));
+  const mode = readMode(formData);
   const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
   const name = readString(formData.get("name")).slice(0, 80);
   const amount = parseCents(formData.get("amount"));
@@ -153,13 +162,17 @@ export async function addRecurringBillAction(formData: FormData) {
   const note = readString(formData.get("note")).slice(0, 160);
 
   if (!name) {
-    redirectToMonth(budgetMonth.key, "Name the recurring bill.");
+    redirectToMonth(budgetMonth.key, "Name the recurring bill.", mode);
   }
   if (amount === null || amount <= 0) {
-    redirectToMonth(budgetMonth.key, "Enter a recurring bill amount greater than zero.");
+    redirectToMonth(
+      budgetMonth.key,
+      "Enter a recurring bill amount greater than zero.",
+      mode,
+    );
   }
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
-    redirectToMonth(budgetMonth.key, "Choose a due day from 1 to 31.");
+    redirectToMonth(budgetMonth.key, "Choose a due day from 1 to 31.", mode);
   }
 
   const [category] = await db
@@ -174,7 +187,7 @@ export async function addRecurringBillAction(formData: FormData) {
     )
     .limit(1);
   if (!category) {
-    redirectToMonth(budgetMonth.key, "Choose a household category.");
+    redirectToMonth(budgetMonth.key, "Choose a household category.", mode);
   }
 
   await db.insert(recurringBills).values({
@@ -187,12 +200,13 @@ export async function addRecurringBillAction(formData: FormData) {
   });
 
   revalidatePath("/finances");
-  redirectToMonth(budgetMonth.key);
+  redirectToMonth(budgetMonth.key, undefined, mode);
 }
 
 export async function applyRecurringBillsAction(formData: FormData) {
   const { user, household } = await requireHousehold();
   const month = readString(formData.get("month"));
+  const mode = readMode(formData);
   const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
   const bills = await db
     .select({
@@ -241,13 +255,14 @@ export async function applyRecurringBillsAction(formData: FormData) {
   }
 
   revalidatePath("/finances");
-  redirectToMonth(budgetMonth.key);
+  redirectToMonth(budgetMonth.key, undefined, mode);
 }
 
 export async function deleteRecurringBillAction(formData: FormData) {
   const { household } = await requireHousehold();
   const id = readString(formData.get("recurringBillId"));
   const month = readString(formData.get("month"));
+  const mode = readMode(formData);
   const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
 
   if (id) {
@@ -262,17 +277,18 @@ export async function deleteRecurringBillAction(formData: FormData) {
   }
 
   revalidatePath("/finances");
-  redirectToMonth(budgetMonth.key);
+  redirectToMonth(budgetMonth.key, undefined, mode);
 }
 
 export async function addCategoryAction(formData: FormData) {
   const { household } = await requireHousehold();
   const month = readString(formData.get("month"));
+  const mode = readMode(formData);
   const name = readString(formData.get("name")).slice(0, 50);
   const budgetMonth = budgetMonthFromParam(month || undefined, household.timezone);
 
   if (!name) {
-    redirectToMonth(budgetMonth.key, "Name the new category.");
+    redirectToMonth(budgetMonth.key, "Name the new category.", mode);
   }
 
   const existingCategories = await db
@@ -290,15 +306,24 @@ export async function addCategoryAction(formData: FormData) {
     .onConflictDoNothing();
 
   revalidatePath("/finances");
-  redirectToMonth(budgetMonth.key);
+  redirectToMonth(budgetMonth.key, undefined, mode);
 }
 
 function readString(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function redirectToMonth(month: string, error?: string): never {
+function readMode(formData: FormData): "edit" | undefined {
+  return readString(formData.get("mode")) === "edit" ? "edit" : undefined;
+}
+
+function redirectToMonth(
+  month: string,
+  error?: string,
+  mode?: "edit",
+): never {
   const params = new URLSearchParams({ month });
+  if (mode) params.set("mode", mode);
   if (error) params.set("error", error);
   redirect(`/finances?${params.toString()}`);
 }

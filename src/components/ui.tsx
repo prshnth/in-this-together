@@ -9,7 +9,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 ${className}`}
+      className={`rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4 sm:p-6 ${className}`}
     >
       {children}
     </div>

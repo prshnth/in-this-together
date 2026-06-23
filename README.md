@@ -64,6 +64,11 @@ Bot commands: `/spent`, `/todo`, `/done`, `/today`, `/recipes`, `/skip`, and `/s
 
 ## Finances workflow
 
+The **Finances** tab opens in read-only dashboard mode for quick mobile-friendly checks of
+income, budget categories, recurring bills, and expenses. Use **Edit/Add** when you need to
+change budget amounts, post recurring bills, add a manual expense, delete entries, or add
+categories.
+
 Use **Finances → Recurring bills** for stable monthly expenses like rent, daycare, and
 internet. Save each bill once with its category, amount, and due day, then choose the
 budget month and click **Post month**. Posting is idempotent, so clicking it again for the
